@@ -1,8 +1,6 @@
-# Sign Language CV Module
+# Sign Language Recognition
 
-A standalone Python computer-vision pipeline for real-time hand tracking and landmark processing. This module stops at clean normalized features so it can be tested independently and later consumed by an ML component.
-
-**The ML model is intentionally not included in this module.** There is no training, classification, prediction, API, database, frontend, authentication, or translation logic here.
+A unified real-time application combining the computer-vision pipeline with Member 1's trained image classifier. The trained model is unchanged.
 
 ## Pipeline
 
@@ -14,8 +12,11 @@ Webcam
   -> MediaPipe Hands detection and tracking
   -> 21 landmarks per hand
   -> wrist-relative scale normalization
-  -> 63-value NumPy feature vector
-  -> OpenCV visualization and optional CSV save
+  -> 63-value NumPy feature vector (diagnostic CV output)
+  -> hand image crop
+  -> 128 x 128 RGB image adapter
+  -> Member 1 MobileNetV2 classifier
+  -> predicted sign and model probability
 ```
 
 ## Architecture
@@ -26,7 +27,8 @@ Webcam
 - `src/preprocessing.py`: deterministic wrist-origin and hand-scale normalization plus feature flattening.
 - `src/visualizer.py`: skeletons, boxes, handedness, and runtime status overlay.
 - `src/data_collector.py`: optional append-only CSV utility for normalized vectors.
-- `src/main.py`: standalone real-time application flow.
+- `src/model_adapter.py`: validates and converts BGR hand crops to Member 1's model input.
+- `src/main.py`: unified real-time application flow.
 - `tests/`: webcam-free unit tests using synthetic landmarks.
 
 ## Installation
@@ -53,6 +55,8 @@ Connect a webcam, then run:
 ```powershell
 python src/main.py
 ```
+
+The saved model expects a batch of RGB image tensors with shape `(128, 128, 3)`, not the normalized `(63,)` landmark vector. The adapter crops the detected hand, resizes it to `128 x 128`, converts BGR to RGB, and leaves MobileNetV2 preprocessing to the model because that preprocessing is embedded in the saved graph. The saved model has six output classes: `hello`, `help`, `no`, `stop`, `thanks`, and `yes`. The copied dataset also contains a `no sign` directory, but it is not represented in this already-trained model's six-unit output head.
 
 The default configuration is in `Config` in `src/main.py`:
 
@@ -117,6 +121,7 @@ They cover extraction count and ordering, vector shape, wrist origin, translatio
 - **No landmarks**: improve lighting, keep the hand inside the frame, and make sure it is visible to the camera.
 - **OpenCV window does not close**: focus the OpenCV window and press `q`.
 
-## Future ML Integration Point
+## Compatibility
 
-The future ML layer can consume the `features` NumPy array produced in `main.py` for each hand. It is already a deterministic `(63,)` vector, with handedness available separately as metadata. A later integration can choose how to label, batch, or classify it without changing camera capture, detection, extraction, or preprocessing.
+Member 2 produces 21 MediaPipe landmarks with `x/y/z` coordinates, normalized to a wrist-relative `(63,)` `float32` vector. Member 1 trained on resized directory images and the saved model expects `(None, 128, 128, 3)` RGB image batches with six output classes. They are not directly compatible, so the application keeps the landmark pipeline for detection, normalization, and diagnostics while the adapter supplies the image crop required by the trained classifier. A 63-value vector cannot be losslessly converted back into the pixels the model learned from.
+
